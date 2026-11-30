@@ -533,6 +533,7 @@ void apihashes_init()
 		if(bNextIsDll) {
 			dllName = buf;
 			bNextIsDll = false;
+			continue; // a DLL name line is a section header, not an API name
 		}
 		hash_t hash = hashers[alg].HashFunctionPtr(dllName.c_str(), buf, basis, prime);
 		Log(llFlood, "hash %" FMT_64 "x %s\n", (int64)hash, buf);
