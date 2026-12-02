@@ -23,6 +23,7 @@
 #include "warn_on.h"
 
 #include <map>
+#include <vector>
 #include "helpers.h"
 #include "structures.h"
 
@@ -260,6 +261,26 @@ static const HashFunctionInfo	hashers[]	=	{
 
 //------------------------------------------------------------
 std::map<hash_t, qstring> hashes;
+// Other names that hash to the same value as hashes[h] (module names share the hash function
+// with API names, so a colliding pair is ambiguous and the plugin must not pick one silently).
+std::map<hash_t, std::vector<qstring> > hashAlts;
+
+// Text for comments: primary name plus every colliding candidate.
+static qstring hashDescr(hash_t h, const qstring &primary)
+{
+	qstring res = primary;
+	auto alt = hashAlts.find(h);
+	if(alt != hashAlts.end()) {
+		res.append("  [collision, also: ");
+		for(size_t i = 0; i < alt->second.size(); i++) {
+			if(i)
+				res.append(", ");
+			res.append(alt->second[i]);
+		}
+		res.append("]");
+	}
+	return res;
+}
 
 static ssize_t idaapi make_code_callback(va_list va)
 {
@@ -277,8 +298,9 @@ static ssize_t idaapi make_code_callback(va_list va)
 		hash_t opValue = cmdP->ops[idx].value;
 		auto it = hashes.find(opValue);
 		if(it != hashes.end()) {
-			Log(llInfo, "%a: Found API hash for %s\n", ea, it->second.c_str());
-			set_cmt(ea, it->second.c_str(), false);
+			qstring descr = hashDescr(it->first, it->second);
+			Log(llInfo, "%a: Found API hash for %s\n", ea, descr.c_str());
+			set_cmt(ea, descr.c_str(), false);
 			break;
 		}
 	}
@@ -305,18 +327,22 @@ static void chkDataHash(ea_t base_ea, asize_t sz, ea_t ea)
 
 	auto it = hashes.find(opValue);
 	if(it != hashes.end()) {
-		Log(llInfo, "%a: Found API hash for %s\n", ea, it->second.c_str());
+		qstring descr = hashDescr(it->first, it->second);
+		Log(llInfo, "%a: Found API hash for %s\n", ea, descr.c_str());
 		if(base_ea == ea) {
+			// the name uses the primary (first in apilist.txt) entry; the comment lists all candidates
 			if(!set_name(ea, it->second.c_str(), SN_NOCHECK | SN_NOWARN | SN_FORCE))
-				set_cmt(ea, it->second.c_str(), true);
+				set_cmt(ea, descr.c_str(), true);
+			else if(hashAlts.count(it->first))
+				set_cmt(ea, descr.c_str(), true);
 		} else {
 			qstring cmt;
 			if(has_extra_cmts(get_flags(base_ea))) {
 				get_extra_cmt(&cmt, base_ea, E_PREV);
 				cmt.append('\n');
 			}
-			cmt.append(it->second);
-			add_extra_cmt(base_ea, 1, "%" FMT_64 "Xh => '%s'", opValue, it->second.c_str());
+			cmt.append(descr);
+			add_extra_cmt(base_ea, 1, "%" FMT_64 "Xh => '%s'", opValue, descr.c_str());
 		}
 	}
 }
@@ -394,8 +420,9 @@ struct ida_local ah_visitor_t : public ctree_visitor_t
 		if(val) {
 			auto it = hashes.find(val);
 			if(it != hashes.end()) {
-				Log(llInfo, "%a: Found API hash %" FMT_64 "x for %s\n", expr->ea, it->first, it->second.c_str());
-				cmtModified |= setComment4Exp(func, cmts, expr, it->second.c_str());
+				qstring descr = hashDescr(it->first, it->second);
+				Log(llInfo, "%a: Found API hash %" FMT_64 "x for %s\n", expr->ea, it->first, descr.c_str());
+				cmtModified |= setComment4Exp(func, cmts, expr, descr.c_str());
 			}
 		}
 	}
@@ -500,6 +527,7 @@ void apihashes_init()
 
 	show_wait_box("[hrt] Calculating...");
 	hashes.clear();
+	hashAlts.clear();
 	qstring dllName;
 	bool bNextIsDll = true;
 	int lines = 0;
@@ -541,6 +569,13 @@ void apihashes_init()
 		if(it != hashes.end() && strcmp(it->second.c_str(), buf)) {
 			Log(llWarning, "hash collision %" FMT_64 "x '%s' and '%s'\n", (int64)hash, it->second.c_str(), buf);
 			++collisions;
+			// keep the later name as a candidate instead of dropping it
+			std::vector<qstring> &alts = hashAlts[hash];
+			bool known = false;
+			for(size_t i = 0; i < alts.size(); i++)
+				known |= !strcmp(alts[i].c_str(), buf);
+			if(!known && alts.size() < 8)
+				alts.push_back(buf);
 		} else {
 			hashes[hash] = buf;
 		}
@@ -564,6 +599,7 @@ void apihashes_done()
 	if(bApihashesInited) {
 		UNHOOK_CB(HT_IDB, make_callback);
 		hashes.clear();
+		hashAlts.clear();
 		bApihashesInited = false;
 	}
 }
