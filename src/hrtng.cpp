@@ -3395,12 +3395,24 @@ ACT_DEF(searchNpatch)
 		Log(llError, "searchNpatch: error in Replace string '%s': %s\n", repstr.c_str(), errbuf.c_str());
 		return 0;
 	}
-	size_t keySize = key.front().bytes.size();
-	if (key.size() != rep.size() || rep.size() != 1 ||
-			keySize != rep.front().bytes.size()) {
-		Log(llError, "searchNpatch: Search and Replace strings have different size\n");
+	if (key.size() != 1 || rep.size() != 1) {
+		Log(llError, "searchNpatch: expected one Search pattern and one Replace pattern\n");
 		return 0;
 	}
+	const auto &search = key.front();
+	const auto &replacement = rep.front();
+	const size_t keySize = search.bytes.size();
+	if (keySize == 0 || keySize != replacement.bytes.size()) {
+		Log(llError, "searchNpatch: Search and Replace patterns must have the same nonzero size\n");
+		return 0;
+	}
+	if ((!search.mask.empty() && search.mask.size() != keySize) ||
+			(!replacement.mask.empty() && replacement.mask.size() != keySize)) {
+		Log(llError, "searchNpatch: invalid Search or Replace mask size\n");
+		return 0;
+	}
+	// An empty SDK mask means all bytes are defined, not all wildcards.
+	const bool exactReplacement = replacement.mask.empty();
 	//unmark_selection();//check, is this need
 	uint32 cnt = 0;
 	for (ea_t found_ea = eaBgn; found_ea < eaEnd; found_ea++) {
@@ -3431,8 +3443,8 @@ ACT_DEF(searchNpatch)
 		qvector<uint8> repl;
 		repl.resize(keySize);
 		for(size_t i = 0; i < keySize; i++) {
-			uint8 m = rep.front().mask[i];
-			uint8 r = rep.front().bytes[i] & m;
+			uint8 m = exactReplacement ? 0xFF : replacement.mask[i];
+			uint8 r = replacement.bytes[i] & m;
 			uint8 f = found[i] & ~m;
 			repl[i] = r | f;
 		}
