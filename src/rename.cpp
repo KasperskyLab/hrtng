@@ -43,7 +43,7 @@ bool isIdaInternalComment(const char* comment)
 }
 
 static const char* badVarNames[] = {
-  "inited", "started", "result", "data", "Mem", "Memory", "Block", "String", "ProcName", "ProcAddress", "LibFileName", "ModuleName", "LibraryA", "LibraryW"
+  "inited", "started", "result", "data", "Mem", "Memory", "Block", "String", "ProcName", "ProcAddress", "LibFileName", "ModuleName", "LibraryA", "LibraryW", "PoolWithTag"
 };
 
 inline bool isHex(char x)

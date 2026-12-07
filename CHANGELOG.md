@@ -11,11 +11,14 @@
 - IDA 9.5 support
 - API hashes: case insensitive modes (lower/upper)
 ### Changed
+- Autorename: ban `PoolWithTag`
 ### Removed
-- turn off AVX-lifter for 9.5+
+- Turn off AVX-lifter for 9.5+
+- API-hashes: RorUpper removed as duplicate
 ### Fixed
 - Autorename (9.4+): ignore wrong arg name in expression like `callsmth(p_arg: &p_arg);` it must be `arg`
 - Workaround for issue #61 (IDA 9.4 sp1 `init_hexrays_plugin` returns `false`)
+- Fixes a crash in Search & Patch when the replacement pattern contains only fully specified bytes. (#65)
 
 ## 3.9.114 - 2026-09-02
 ### Added

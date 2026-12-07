@@ -62,23 +62,6 @@ static hash_t Ror_HashFunction(const char* libraryName, const char* functionName
 }
 
 //------------------------------------------------------------
-static hash_t RorUp_HashFunction(const char* libraryName, const char* functionName, int64 basis, int64 prime)
-{
-	uint32	result	=	(uint32)basis;
-	const char*	ptr	=	0;
-	for (ptr = functionName; ; ptr++)
-	{
-		uint8_t	uc	=	(uint8_t)*ptr;
-		if ( *ptr == 0x00 ) // check order!!!
-			break;
-		if ( uc >= 0x61 )
-			uc -= 0x20;
-		result = qrotr(result, prime) + uc;
-	}
-	return HASH32to64(result);
-}
-
-//------------------------------------------------------------
 static uint32 Metasploit_HashLibName(const char* libname, int64 basis, int64 prime)
 {
 	uint32	libhash	=	(uint32)basis;
@@ -247,7 +230,6 @@ struct ida_local HashFunctionInfo
 static const HashFunctionInfo	hashers[]	=	{
 	{ "~M~etasploit", "Ror13hash(toupper(LibName)) + Ror13hash(FuncName)", Metasploit_HashFunction, 0, 13},
 	{ "~R~or", "hash = ror(hash, prime) + c", Ror_HashFunction, 0, 13 },
-	{ "Ror~U~pper", "hash = ror(hash, prime) + toupper(c)", RorUp_HashFunction, 0, 13},
 	{ "Ro~l~Xor", "hash = rol(hash, prime) ^ c", RolXor_HashFunction, 0, 7},
 	{ "Crc~3~2", "hash = crc32(str)", crc32_HashFunc, ~0, 0xEDB88320},
 	{ "s~d~bm", "hash = hash * 65599 + c", sdbm_djb_hash, 0, 65599},
