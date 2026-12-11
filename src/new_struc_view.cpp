@@ -299,19 +299,17 @@ ACT_DEF(jump_to_next_function_cb)
 		glob_vars_locator_t locator(&fi);
 		if(locator.apply_to((citem_t*)&ui->cfunc->body, NULL) == 1 && locator.found_expr) {
 			qstring ptr;
-			ptr.sprnt("%08X", locator.found_expr->ea);
-			{
-				const strvec_t& strvec = ui->cfunc->get_pseudocode();
-				for (unsigned int i = 0; i < strvec.size(); i++) {
-					size_t position;
-					const simpleline_t & SV = strvec[i];
-					if ((position = SV.line.find(ptr, 0)) != SV.line.npos) {
-						char buff[MAXSTR];
-						memset(buff, 0, sizeof(buff));
-						//-1 because of COLOR_ADDR tag, we want to skip
-						qstrncpy(buff, SV.line.c_str(), position - 1);
-						jump_custom_viewer(ui->ct, i, (int)tag_strlen(buff), 0);
-					}
+			tag_addr(&ptr, locator.found_expr->ea);
+			const strvec_t& strvec = ui->cfunc->get_pseudocode();
+			for (size_t i = 0; i < strvec.size(); i++) {
+				const simpleline_t &SV = strvec[i];
+				size_t pos = SV.line.find(ptr);
+				if (pos != SV.line.npos) {
+					qstring tmp(SV.line.c_str(), pos);
+					ssize_t x = tag_strlen(tmp.c_str());
+					if(x < 0)
+						x = 0;
+					jump_custom_viewer(ui->ct, i, (int)x, 0);
 				}
 			}
 		}

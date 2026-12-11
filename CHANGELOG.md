@@ -19,6 +19,7 @@
 - Autorename (9.4+): ignore wrong arg name in expression like `callsmth(p_arg: &p_arg);` it must be `arg`
 - Workaround for issue #61 (IDA 9.4 sp1 `init_hexrays_plugin` returns `false`)
 - Fixes a crash in Search & Patch when the replacement pattern contains only fully specified bytes. (#65)
+- Fix a low probability vulnerability has been found by Dartagnan Ossama (@OssamaStar53) in "show pseudocode of next function" handler of "new structure" view. Thanks for reporting.
 
 ## 3.9.114 - 2026-09-02
 ### Added
