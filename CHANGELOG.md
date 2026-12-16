@@ -2,24 +2,25 @@
 
 ## [Unreleased]
 ### Added
+- Experimental indirect call deobfuscation on ARM
 ### Changed
+- Autorename: ban `PoolWithTag`
 ### Removed
+- API-hashes: RorUpper removed as duplicate
 ### Fixed
+- Fix a crash in Search & Patch when the replacement pattern contains only fully specified bytes. (#65)
+- Fix a low probability vulnerability has been found by Dartagnan Ossama (@OssamaStar53) in "show pseudocode of next function" handler of "new structure" view. Thanks for reporting.
+- Crash on "Decompile obfuscated code"
 
 ## 3.9.118 - 2026-11-12
 ### Added
 - IDA 9.5 support
 - API hashes: case insensitive modes (lower/upper)
-### Changed
-- Autorename: ban `PoolWithTag`
 ### Removed
 - Turn off AVX-lifter for 9.5+
-- API-hashes: RorUpper removed as duplicate
 ### Fixed
 - Autorename (9.4+): ignore wrong arg name in expression like `callsmth(p_arg: &p_arg);` it must be `arg`
 - Workaround for issue #61 (IDA 9.4 sp1 `init_hexrays_plugin` returns `false`)
-- Fixes a crash in Search & Patch when the replacement pattern contains only fully specified bytes. (#65)
-- Fix a low probability vulnerability has been found by Dartagnan Ossama (@OssamaStar53) in "show pseudocode of next function" handler of "new structure" view. Thanks for reporting.
 
 ## 3.9.114 - 2026-09-02
 ### Added

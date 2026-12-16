@@ -52,8 +52,6 @@ static mblock_t* get_next_mblock(mbl_array_t* mba, int from, ea_t ea)
 {
 	for (; from < mba->qty && from >= 0; ++from) {
 		mblock_t* blk = mba->get_mblock(from);
-		//if (blk->flags & MBL_FAKE)
-		//	continue;
 		if (blk->start == ea)
 			return blk;
 	}
@@ -62,12 +60,15 @@ static mblock_t* get_next_mblock(mbl_array_t* mba, int from, ea_t ea)
 
 struct ida_local ijmp_0way_op_visitor_t : mop_visitor_t
 {
+	mop_t *glbvar = nullptr;
 	mop_t *glbaddr = nullptr;
 	mop_t *set = nullptr;
 	mop_t *addReg = nullptr;
 	int visit_mop(mop_t *op, const tinfo_t *type, bool is_target)
 	{
-		if(op->is_glbaddr())
+		if (op->t == mop_v) // is_glbvar()
+			glbvar = op;
+		else if(op->is_glbaddr())
 			glbaddr = op;
 		else if (op->is_insn()) {
 			if (is_mcode_set(op->d->opcode))
@@ -130,7 +131,7 @@ static int callOrJmp2InitedVar(minsn_t* ins, mblock_t* blk)
 
 	MSG_DO((" -> callOrJmp2InitedVar: %a %s\n", ea, ins->dstr()));
 	if (blk) {
-		if ((dflags & DF_PATCH) != 0 && (blk->flags & MBL_FAKE) == 0) {
+		if ((dflags & DF_PATCH) != 0) {
 			if (ins->opcode == m_goto && ins->l.t == mop_v && patch_jmp(ea, ins->l.g, blk->end - ea))
 				return 1;
 			if ((ins->opcode == m_call || ins->opcode == m_goto) && ins->l.t == mop_v && isX86() && is64bit()) {
@@ -222,7 +223,8 @@ struct ida_local deobfuscation_optimizer_t : public optinsn_t
 #endif
 		if (res && blk) {
 				blk->mark_lists_dirty();
-				blk->mba->dump_mba(true, "after deobfuscation_optimizer @%d", blk->serial);
+				//verify may generate INTERR that will be fixed later in `goto_0way`
+				blk->mba->dump_mba(false, "after deobfuscation_optimizer @%d", blk->serial);
 		}
 		return res;
 	}
@@ -392,16 +394,13 @@ to:
 		minsn_t *ijmp = blk->tail;
 		if(blk->type != BLT_0WAY || !ijmp || ijmp->opcode != m_ijmp)
 			return false;
+		ea_t ijmpEa = ijmp->ea;
 		blk->mba->dump_mba(false, "[hrt] ijmp at @%d (%a), mat: %d\n", blk->serial, ijmp->ea, blk->mba->maturity);
 		MSG_DO(("[hrt] ijmp at %a: %s, mat: %d\n", ijmp->ea, ijmp->d.dstr(), blk->mba->maturity));
 
 		ijmp_0way_op_visitor_t v;
 		ijmp->d.for_all_ops(v);
-		MSG_DO(("[hrt] glbaddr: %s, set: %s, addReg %s\n", v.glbaddr ? v.glbaddr->dstr() : "-", v.set ? v.set->dstr() : "-", v.addReg ? v.addReg->dstr() : "-"));
-
-		if (!v.glbaddr)
-			return false;
-		ea_t ijmpEa = ijmp->ea;
+		MSG_DO(("[hrt] glbvar: %s, glbaddr: %s, set: %s, addReg %s\n", v.glbvar ? v.glbvar->dstr() : "-", v.glbaddr ? v.glbaddr->dstr() : "-", v.set ? v.set->dstr() : "-", v.addReg ? v.addReg->dstr() : "-"));
 
 /*
 	it may be possible easier and generic solution with using use/def chains and VALRANGES are already calculated by decompiler
@@ -420,7 +419,7 @@ to:
 		4.0  ijmp   cs.2{6}, ([ds.2{6}:(#0x10.8+&($qword_14001CB10).8)].8+#0x75A33E683DF49CFB.8)
 		5.0  ijmp   cs.2{6}, ([ds.2{6}:(#0x68.8+&($qword_14001CB10).8)].8+#0x75A33E683DF49CFB.8)
 */
-		if (v.addReg) {
+		if (v.glbaddr && v.addReg) {
 			//blk has 2 predecessors and no any other instructions
 			if(blk->npred() != 2 || blk->tail != blk->head)
 				return false;
@@ -497,7 +496,7 @@ to:
 			2: ijmp   cs.2{16}, ([ds.2{16}:((xdu.8((xdu.4(0) <<l #7.1))+&($qword_1400184E0).8)+#0xC0.8)].8-#0x1260EC9986F965C0.8)
 			3: ijmp   cs.2{16}, ([ds.2{16}:((xdu.8((xdu.4(1) <<l #7.1))+&($qword_1400184E0).8)+#0xC0.8)].8-#0x1260EC9986F965C0.8)
 */
-		if (v.set) {
+		if (v.glbaddr && v.set) {
 			QASSERT(100402, v.set->is_insn());
 			ea_t setEa = v.set->d->ea;
 			minsn_t* jcnd = new minsn_t(*v.set->d);
@@ -579,6 +578,19 @@ to:
 			}
 			return true;
 		}
+
+		if (v.glbvar && (!v.glbaddr || *v.glbaddr->a != *v.glbvar)) {
+			//try to blindly simplify InitedVar
+			if (!replaceReadOnlyInitedVar2Val(v.glbvar))
+				return false;
+			blk->optimize_insn(ijmp, OPTI_ADDREXPRS | OPTI_MINSTKREF | OPTI_COMBINSNS);
+			MSG_DO(("[hrt] ijmp at %a converted to: %s\n", ijmp->ea, ijmp->dstr()));
+			if ((dflags & DF_PATCH) != 0 && ijmp->opcode == m_goto && ijmp->l.t == mop_v) {
+				if(get_original_word(ijmpEa) == get_word(ijmpEa)) //maybe already patched
+					patch_jmp(ijmpEa, ijmp->l.g, blk->end - ijmpEa);
+			}
+			return true;
+		}
 		return false;
 	}
 
@@ -603,7 +615,7 @@ to:
 			}
 			MSG_DO(("[hrt] %a: 0way goto to %a is in scope, but no mblock. Has it marked to keep?\n", migoto->ea, targ_ea));
 			blk->mba->dump_mba(false, "[hrt] no target for 0way goto @%d (%a)", blk->serial, migoto->ea);
-			return false;
+			// the target block may be a part of another one, continue processing
 		}
 #endif //IDA_SDK_VERSION >=750
 
@@ -772,8 +784,7 @@ void deob_preprocess(mbl_array_t *mba)
 	// mark all blocks non-removable to keep unreachable blocks until connection
 	for (int i = 0; i < mba->qty; i++) {
 		mblock_t* bi = mba->get_mblock(i);
-		if(!(bi->flags & MBL_FAKE))
-			bi->flags |= MBL_KEEP;
+		bi->flags |= MBL_KEEP;
 	}
 #endif //IDA_SDK_VERSION >= 760
 
@@ -1089,7 +1100,7 @@ enum Add_BB_Stop_Reason {
 
 static bool add_bb(ea_t eaBgn, rangeset_t &ranges)
 {
-#if 1 
+#if 1
 	// Sometimes this works, sometimes doesn't. Have no idea why, probably depends on ida version
 	// if you see block belongs to other proc it doesnt work - delete proc manually and try again
 	while(del_func(eaBgn)) {
@@ -1184,8 +1195,8 @@ static ea_t get_nullsub_1()
 	if (ea != BADADDR)
 		return ea;
 
-	if (!isX86()) {
-		Log(llWarning, "FIXME: get_nullsub_1 is x86 specific\n");
+	if (!isX86() && !isARM()) {
+		Log(llWarning, "FIXME: get_nullsub_1 is not implemented for this arch\n");
 		return BADADDR;
 	}
 
@@ -1197,23 +1208,25 @@ static ea_t get_nullsub_1()
 		s.end_ea = ea + 1;
 		s.perm = SEGPERM_EXEC;
 		s.bitness = is64bit() ? 2 : 1;
-		if (add_segm_ex(&s, "hrt_nullsub", "CODE", ADDSEG_QUIET | ADDSEG_FILLGAP) &&
+		if (add_segm_ex(&s, "hrt_nullsub", "CODE", ADDSEG_QUIET | ADDSEG_FILLGAP)) {
 #else // IDA_SDK_VERSION >= 940
 		segment_info_t s;
 		s.start_ea = ea;
-		s.end_ea = ea + 1;
+		s.end_ea = ea + 0x1000;
 		s.set_perm(SEGPERM_EXEC);
 		s.set_bitness(is64bit() ? 2 : 1);
 		s.set_name("hrt_nullsub");
 		s.set_sclass("CODE");
-		if(add_segment_ex(&s, ADDSEG_QUIET | ADDSEG_FILLGAP) &&
+		if (add_segment_ex(&s, ADDSEG_QUIET | ADDSEG_FILLGAP)) {
 #endif // IDA_SDK_VERSION < 940
-			put_byte(ea, 0xc3) &&
-			create_insn(ea) &&
-			add_func(ea) &&
-			set_name(ea, "nullsub_1"))
-		{
-			return ea;
+			if (isX86())
+				put_byte(ea, 0xc3);
+			else if (isARM())
+				put_dword(ea, 0xD65F03C0);
+			else
+				return BADADDR;
+			if(create_insn(ea) && add_func(ea) && set_name(ea, "nullsub_1"))
+				return ea;
 		}
 	}
 	return BADADDR;
@@ -1252,7 +1265,7 @@ ea_t remake_func(const ea_t startEA,  const rangeset_t &ranges)
 	if (!is_auto_enabled())
 		enable_auto(true);
 #endif
-	if(!del_func(startEA))
+	if(is_func(get_flags(startEA)) && !del_func(startEA))
 		Log(llWarning, "%a: del_func failed, please delete it manually\n", startEA);
 
 	const range_t *first = ranges.find_range(startEA);
@@ -1260,7 +1273,7 @@ ea_t remake_func(const ea_t startEA,  const rangeset_t &ranges)
 		MSG_DO(("[hrt] !first (%a)\n", startEA));
 		return BADADDR;
 	}
-	
+
 	if (!add_func(startEA, first->end_ea)) {
 		MSG_DO(("[hrt] !add_func(%a, %a)\n", startEA, first->end_ea));
 		return BADADDR;
@@ -1362,12 +1375,27 @@ int decompile_obfuscated(ea_t eaBgn)
 			rv = &rvTmp;
 		}
 
+#if 0
+		// in "function" mode gen_microcode does more deep propagation (why the difference?)
+		// that makes much better results on indirect call deobfuscation on arm
+		// But, it also merges blocks and removes deads - so significant parts of code can dessapear, inapropriate patches may be applied
+		decomp_ranges_t mbr;
+		if ((dflags & DF_FUNC) != 0 && remake_func(eaBgn, ranges) != BADADDR) {
+#if IDA_SDK_VERSION < 940
+			mbr.pfn = get_func(eaBgn);
+#else
+			mbr.func_ea = eaBgn;
+#endif //IDA_SDK_VERSION < 940
+		}	else {
+			mbr.ranges = *rv;
+		}
+#else
 		if (dflags & DF_FUNC)
 			remake_func(eaBgn, ranges);
-
+		decomp_ranges_t mbr(*rv);
+#endif
 		MSG_DO(("[hrt] gen_microcode step %d (%d ranges)\n", cnt, rv->size()));
 		hexrays_failure_t hf;
-		decomp_ranges_t mbr(*rv);
 		mbl_array_t *mba = gen_microcode(mbr, &hf, NULL, DECOMP_NO_WAIT | DECOMP_NO_CACHE | DECOMP_NO_FRAME | DECOMP_WARNINGS | DECOMP_ALL_BLKS, MMAT_GLBOPT3);
 		if (!mba || hf.code != MERR_OK) {
 			hide_wait_box();
@@ -1427,8 +1455,16 @@ int decompile_obfuscated(ea_t eaBgn)
 	} else {
 		func = BADADDR;
 	}
-	final_pass = true;
 	hide_wait_box();
+
+	if (stuck_ea != BADADDR) {
+		deob_done();
+		Log(llWarning, "stuck at %a\n", stuck_ea);
+		no_code_warning(stuck_ea);
+		return 1;
+	}
+
+	final_pass = true;
 #if 0
 	if (func) {
 		// here is below in `open_pseudocode` very strange (race condition?) bug may be happened:
@@ -1463,17 +1499,17 @@ int decompile_obfuscated(ea_t eaBgn)
 	}
 	cf->mba->dump_mba(true, "[hrt] decompile_obfuscated final");
 
+	//!!! IDA may crash on `vdui->switch_to` in snippet mode, but another way to display snippet is unknown
+	if (!cf->mba->mbr.pfn && ASKBTN_YES != ask_yn(ASKBTN_NO, "[hrt] IDA may crash now,\n Do you want to try your luck?"))
+		return 1;
+
 	ea_t nullsub = get_nullsub_1();
 	if (nullsub == BADADDR)
 		nullsub = eaBgn;
 	vdui_t *vdui = COMPAT_open_pseudocode_REUSE(nullsub);
-	vdui->switch_to(cf, false); // broken in ida92 (or early). display requested code just until first click or keypress and then switches to `nullsub`
+	// switch_to is broken in ida92 (or early). display requested code just until first click or keypress and then switches to `nullsub`
+	if (vdui) vdui->switch_to(cf, false);
 	jumpto(cf->entry_ea, -1, UIJMP_ACTIVATE | UIJMP_DONTPUSH);
-
-	if (stuck_ea != BADADDR) {
-		Log(llWarning, "stuck at %a\n", stuck_ea);
-		no_code_warning(stuck_ea);
-	}
 	return 1;
 }
 

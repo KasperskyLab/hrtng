@@ -26,6 +26,7 @@
 #include <kernwin.hpp>
 #include <diskio.hpp>
 #include <pro.h>
+#include <allins.hpp>
 #include "warn_on.h"
 
 #include "helpers.h"
@@ -363,28 +364,51 @@ void patch_nops(ea_t ea, uval_t len)
 
 bool patch_jmp(ea_t from, ea_t to, asize_t maxLen)
 {
-	if (!isX86()) {
-		Log(llWarning, "FIXME: patch_jmp is x86 specific\n");
+	if (isARM()) {
+		if(maxLen < 4) {
+			Log(llWarning, "%a: no space for jmp patch\n", from);
+			return false;
+		}
+		insn_t brIns;
+		int brInsLen = decode_insn(&brIns, from);
+		if (brInsLen != 4 || brIns.itype != ARM_br) {
+			Log(llWarning, "%a: not supported jmp patch\n", from);
+			return false;
+		}
+		add_patch_cmt(from, 4);
+		if (del_items(from, 0, 4) &&
+			patch_dword(from, 0x14000000 | ((int32(to - from) >> 2) & 0x3FFFFFF)) &&
+			create_insn(from)) {
+			Log(llInfo, "%a: patched 4 bytes (B %a)\n", from, to);
+			return true;
+		}
+		Log(llError, "%a: patch_jmp error\n", from);
 		return false;
 	}
-	adiff_t dist = to - (from + 2);
-	asize_t patchLen = (dist >= -128 && dist <= 127) ? 2 : 5;
-	if (maxLen < patchLen && maxLen + extraSpaceForPatch(from + maxLen) < patchLen) {
-		Log(llWarning, "%a: no space for jmp patch\n", from);
-		return false;
+
+	if (isX86()) {
+		adiff_t dist = to - (from + 2);
+		asize_t patchLen = (dist >= -128 && dist <= 127) ? 2 : 5;
+		if (maxLen < patchLen && maxLen + extraSpaceForPatch(from + maxLen) < patchLen) {
+			Log(llWarning, "%a: no space for jmp patch\n", from);
+			return false;
+		}
+		add_patch_cmt(from, patchLen);
+		del_items(from, DELIT_EXPAND); //Important here!!!
+		if (patchLen == 2) {
+			patch_byte(from, 0xeb);
+			patch_byte(from + 1, uint64(dist));
+		}
+		else {
+			patch_byte(from, 0xe9);
+			patch_dword(from + 1, uint64(dist - 3));
+		}
+		create_insn(from);
+		Log(llInfo, "%a: patched %d bytes (jmp %a)\n", from, patchLen, to);
+		return true;
 	}
-	add_patch_cmt(from, patchLen);
-	del_items(from, DELIT_EXPAND); //Important here!!!
-	if (patchLen == 2) {
-		patch_byte(from, 0xeb);
-		patch_byte(from + 1, uint64(dist));
-	}	else {
-		patch_byte(from, 0xe9);
-		patch_dword(from + 1, uint64(dist - 3));
-	}
-	create_insn(from);
-	Log(llInfo, "%a: patched %d bytes (jmp %a)\n", from, patchLen, to);
-	return true;
+	Log(llWarning, "FIXME: patch_jmp not implemented\n");
+	return false;
 }
 
 bool patch_cond_jmp(ea_t ea, mcode_t op, ea_t trueDest, ea_t falseDest, asize_t maxLen)

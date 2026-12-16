@@ -310,6 +310,7 @@ ACT_DEF(jump_to_next_function_cb)
 					if(x < 0)
 						x = 0;
 					jump_custom_viewer(ui->ct, i, (int)x, 0);
+					break;
 				}
 			}
 		}

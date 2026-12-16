@@ -67,7 +67,7 @@
 	inline ea_t choose_func_ea(const char* title, ea_t default_ea) { { func_t* f = choose_func(title, default_ea); return f ? f->start_ea : BADADDR; } }
 	inline bool remove_func_tail_ea(ea_t func_ea, ea_t tail_ea) { func_t* f = get_func(func_ea); return f ? remove_func_tail(f, tail_ea) : false; }
 	inline bool append_func_tail_ea(ea_t func_ea, ea_t ea1, ea_t ea2) { func_t* f = get_func(func_ea); return f ? append_func_tail(f, ea1, ea2) : false; }
-	inline void reanalyze_function_ea(ea_t func_ea, ea_t ea1 = 0, ea_t ea2 = BADADDR, bool analyze_parents = false) {	func_t* f = get_func(func_ea); if (f) reanalyze_function_ea(func_ea, ea1, ea2, analyze_parents);}
+	inline void reanalyze_function_ea(ea_t func_ea, ea_t ea1 = 0, ea_t ea2 = BADADDR, bool analyze_parents = false) {	func_t* f = get_func(func_ea); if (f) reanalyze_function(f, ea1, ea2, analyze_parents);}
 	inline func_t* get_func_94(ea_t ea) { return get_func(ea); }
 	inline cfuncptr_t decompile_func_94(ea_t ea, hexrays_failure_t* hf, int decomp_flags) { func_t* f = get_func(ea); return f ? decompile_func(f, hf, decomp_flags) : cfuncptr_t(nullptr); }
 	#define decomp_ranges_t mba_ranges_t
