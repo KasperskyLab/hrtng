@@ -11,6 +11,6 @@ Comment appears in the first line of pseudocode.
 // The function is modified by hidden variable assignment(s)
 ```
 
-You can clear all assignments in the current procedure with context menu *"Clear variable value assingments"*
+You can clear all assignments in the current procedure with context menu *"Clear variable value assignments"*
 
 ![Hidden assignment](hidden-assign.gif)
