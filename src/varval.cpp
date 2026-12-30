@@ -179,8 +179,8 @@ ACT_DECL(clear_varvals, return ((ctx->widget_type == BWN_DISASM || ctx->widget_t
 
 static const action_desc_t actions[] =
 {
-	ACT_DESC("[hrt] Insert variable value assingment...", "", insert_varval),
-	ACT_DESC("[hrt] Clear variable value assingments", "", clear_varvals),
+	ACT_DESC("[hrt] Insert variable value assignment...", "", insert_varval),
+	ACT_DESC("[hrt] Clear variable value assignments", "", clear_varvals),
 };
 
 void varval_reg_act()
